@@ -525,6 +525,18 @@ app.post('/api/pipeline/council', requireAdmin, async (req, res) => {
 });
 
 // ============================================================================
+// Public landing page
+// ============================================================================
+
+const publicDir = path.join(__dirname, 'public');
+
+app.use(express.static(publicDir, { maxAge: '1h', extensions: ['html'] }));
+
+app.get('/', (req, res) => {
+  res.sendFile(path.join(publicDir, 'index.html'));
+});
+
+// ============================================================================
 // WebSocket
 // ============================================================================
 

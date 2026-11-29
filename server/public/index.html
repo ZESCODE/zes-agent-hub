@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZESCODE Agent Hub — the orchestration control plane</title>
+<meta name="description" content="zes-agent-hub routes prompts through named agent seats, orchestrates a council of models, and drives generation-to-deployment pipelines. Agora protocol 0.4.">
+<meta name="theme-color" content="#08090b">
+<meta property="og:title" content="ZESCODE Agent Hub">
+<meta property="og:description" content="Agent seats, council orchestration, multi-provider routing and a workflow engine — one control plane.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://hub.zes.codes/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2308090b'/%3E%3Cpath d='M9 10h14l-9 6h9l-14 6 9-6H9z' fill='%23ffffff'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#08090b; --panel:#0e1013; --panel-2:#12151a; --line:rgba(255,255,255,.08);
+    --line-strong:rgba(255,255,255,.14); --text:#f4f4f5; --muted:#a1a1aa; --dim:#71717a;
+    --ok:#34d399; --warn:#fbbf24; --bad:#f87171; --accent:#7dd3fc;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:var(--bg); color:var(--text); -webkit-font-smoothing:antialiased;
+    font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    line-height:1.55; overflow-x:hidden;
+  }
+  a{color:inherit;text-decoration:none}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+  .glow{position:fixed;inset:0;pointer-events:none;z-index:0;
+    background:
+      radial-gradient(900px 420px at 50% -140px,rgba(125,211,252,.14),transparent 70%),
+      radial-gradient(700px 360px at 85% 10%,rgba(167,139,250,.10),transparent 70%);
+  }
+  .grid-bg{position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.35;
+    background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),
+                     linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);
+    background-size:56px 56px;
+    mask-image:radial-gradient(ellipse 80% 55% at 50% 0%,#000 40%,transparent 100%);
+  }
+  main,header,footer{position:relative;z-index:1}
+
+  /* header */
+  header{position:sticky;top:0;z-index:50;background:rgba(8,9,11,.82);
+    backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+  .nav{display:flex;align-items:center;gap:16px;height:64px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.02em}
+  .brand svg{flex:0 0 auto}
+  .brand .sub{font-weight:500;color:var(--dim);font-size:13px;border-left:1px solid var(--line-strong);padding-left:10px;margin-left:2px}
+  .nav .links{display:none;gap:26px;margin-left:auto;font-size:13.5px;color:var(--muted)}
+  .nav .links a:hover{color:var(--text)}
+  .nav .cta{margin-left:auto}
+  .nav .links + .cta{margin-left:0}
+  @media(min-width:860px){.nav .links{display:flex}}
+  .btn{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;
+    padding:9px 16px;border-radius:10px;border:1px solid var(--line-strong);
+    background:var(--panel-2);color:var(--text);transition:.18s;white-space:nowrap}
+  .btn:hover{background:#1a1e24;border-color:rgba(255,255,255,.24);transform:translateY(-1px)}
+  .btn.primary{background:#fff;color:#08090b;border-color:#fff}
+  .btn.primary:hover{background:#e7e7ea}
+  .btn.ghost{background:transparent}
+
+  /* hero */
+  .hero{padding:88px 0 56px;text-align:center}
+  .pill{display:inline-flex;align-items:center;gap:9px;font-size:12.5px;color:var(--muted);
+    border:1px solid var(--line-strong);background:rgba(255,255,255,.03);
+    padding:6px 13px;border-radius:999px;margin-bottom:26px}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--dim);box-shadow:0 0 0 3px rgba(255,255,255,.04)}
+  .dot.ok{background:var(--ok);box-shadow:0 0 0 3px rgba(52,211,153,.14)}
+  .dot.warn{background:var(--warn);box-shadow:0 0 0 3px rgba(251,191,36,.14)}
+  .dot.bad{background:var(--bad);box-shadow:0 0 0 3px rgba(248,113,113,.14)}
+  h1{font-size:clamp(34px,6vw,60px);line-height:1.06;letter-spacing:-.035em;margin:0 0 20px;font-weight:800}
+  .grad{background:linear-gradient(180deg,#fff 20%,#9ca3af 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .lede{max-width:640px;margin:0 auto 34px;color:var(--muted);font-size:16.5px}
+  .hero-cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+  .hero-meta{margin-top:34px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap;
+    font-family:var(--mono);font-size:12px;color:var(--dim)}
+  .chip{border:1px solid var(--line);background:rgba(255,255,255,.02);padding:5px 10px;border-radius:7px}
+
+  /* stats */
+  .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);
+    border:1px solid var(--line);border-radius:14px;overflow:hidden;margin:0 0 72px}
+  @media(min-width:760px){.stats{grid-template-columns:repeat(4,1fr)}}
+  .stat{background:var(--panel);padding:22px 20px}
+  .stat .k{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+  .stat .v{font-size:26px;font-weight:700;letter-spacing:-.02em;margin-top:6px}
+  .stat .v small{font-size:13px;font-weight:500;color:var(--muted);letter-spacing:0}
+
+  /* sections */
+  section{padding:0 0 76px}
+  .eyebrow{font-family:var(--mono);font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);margin:0 0 12px}
+  h2{font-size:clamp(24px,3.4vw,34px);letter-spacing:-.03em;margin:0 0 12px;font-weight:750}
+  .sub{color:var(--muted);max-width:640px;margin:0 0 32px}
+  .cards{display:grid;grid-template-columns:1fr;gap:14px}
+  @media(min-width:700px){.cards{grid-template-columns:repeat(2,1fr)}}
+  @media(min-width:1000px){.cards{grid-template-columns:repeat(3,1fr)}}
+  .card{background:linear-gradient(180deg,var(--panel-2),var(--panel));border:1px solid var(--line);
+    border-radius:14px;padding:22px;transition:.2s}
+  .card:hover{border-color:var(--line-strong);transform:translateY(-3px)}
+  .card .ico{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;
+    background:rgba(125,211,252,.10);border:1px solid rgba(125,211,252,.18);margin-bottom:14px;font-size:16px}
+  .card h3{margin:0 0 7px;font-size:15.5px;letter-spacing:-.01em}
+  .card p{margin:0;color:var(--muted);font-size:13.5px}
+  .card code{font-family:var(--mono);font-size:12px;color:#cbd5e1;background:rgba(255,255,255,.05);
+    padding:1px 5px;border-radius:5px}
+
+  /* api table */
+  .api{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--panel)}
+  .api-row{display:grid;grid-template-columns:64px 1fr;gap:14px;align-items:center;
+    padding:12px 18px;border-top:1px solid var(--line);font-size:13.5px}
+  .api-row:first-child{border-top:0;background:rgba(255,255,255,.02);font-family:var(--mono);
+    font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+  .api-row code{font-family:var(--mono);font-size:12.5px;color:#e4e4e7}
+  .api-row .m{font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.06em;
+    text-align:center;padding:3px 0;border-radius:5px;border:1px solid var(--line-strong);color:var(--muted)}
+  .api-row .m.get{color:#86efac;border-color:rgba(134,239,172,.3);background:rgba(134,239,172,.08)}
+  .api-row .m.post{color:#fcd34d;border-color:rgba(252,211,77,.3);background:rgba(252,211,77,.08)}
+  .api-row .m.auth{color:#c4b5fd;border-color:rgba(196,181,253,.3);background:rgba(196,181,253,.08)}
+  .api-row .note{color:var(--dim);font-size:12px;grid-column:2;margin-top:-6px;padding-bottom:2px}
+  .api-note{margin-top:14px;font-size:12.5px;color:var(--dim)}
+
+  /* quickstart */
+  .code{border:1px solid var(--line);border-radius:14px;background:#0b0d10;overflow:hidden}
+  .code .bar{display:flex;align-items:center;gap:7px;padding:11px 15px;border-bottom:1px solid var(--line);
+    font-family:var(--mono);font-size:11.5px;color:var(--dim)}
+  .code .bar i{width:9px;height:9px;border-radius:50%;background:#3f3f46;display:block}
+  pre{margin:0;padding:18px;overflow-x:auto;font-family:var(--mono);font-size:12.5px;line-height:1.75;color:#d4d4d8}
+  pre .c{color:#52525b}
+  pre .s{color:#86efac}
+  pre .f{color:#7dd3fc}
+
+  /* footer */
+  footer{border-top:1px solid var(--line);padding:34px 0 44px;color:var(--dim);font-size:13px}
+  .foot{display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between}
+  .foot .links{display:flex;flex-wrap:wrap;gap:18px}
+  .foot a:hover{color:var(--text)}
+  .foot .sig{font-family:var(--mono);font-size:11.5px}
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<div class="grid-bg"></div>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="/">
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="#12151a" stroke="rgba(255,255,255,.12)"/>
+        <path d="M9 10h14l-9 6h9l-14 6 9-6H9z" fill="#fff"/>
+      </svg>
+      <span>ZESCODE</span>
+      <span class="sub">Agent Hub</span>
+    </a>
+    <nav class="links">
+      <a href="#capabilities">Capabilities</a>
+      <a href="#api">API</a>
+      <a href="#quickstart">Quick start</a>
+      <a href="https://github.com/ZESCODE/zes-agent-hub" target="_blank" rel="noopener">Source</a>
+    </nav>
+    <a class="btn primary cta" href="https://app.zes.codes" target="_blank" rel="noopener">Open the builder →</a>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+    <div class="hero">
+      <div class="pill">
+        <span class="dot" id="status-dot"></span>
+        <span id="status-text">Checking hub status…</span>
+      </div>
+      <h1><span class="grad">The orchestration control plane<br>for ZESCODE</span></h1>
+      <p class="lede">
+        Named agent seats, a council that plans and reviews, multi-provider model routing and a
+        durable workflow engine — behind one HTTP API. The builder is the UI; this is the brain.
+      </p>
+      <div class="hero-cta">
+        <a class="btn primary" href="https://app.zes.codes" target="_blank" rel="noopener">Open the builder</a>
+        <a class="btn" href="#api">Read the API</a>
+      </div>
+      <div class="hero-meta">
+        <span class="chip">protocol agora/0.4</span>
+        <span class="chip" id="chip-version">version —</span>
+        <span class="chip" id="chip-uptime">uptime —</span>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="k">Agent seats</div><div class="v">5 <small>castor + council</small></div></div>
+      <div class="stat"><div class="k">Model providers</div><div class="v">3 <small>routed</small></div></div>
+      <div class="stat"><div class="k">Requests served</div><div class="v" id="stat-requests">—</div></div>
+      <div class="stat"><div class="k">Status</div><div class="v" id="stat-status" style="font-size:20px">—</div></div>
+    </div>
+
+    <section id="capabilities">
+      <p class="eyebrow">Capabilities</p>
+      <h2>One hub, the whole agent loop</h2>
+      <p class="sub">Every part of the loop is addressable over HTTP, so a UI, a cron job or another agent can drive it.</p>
+      <div class="cards">
+        <div class="card">
+          <div class="ico">◈</div>
+          <h3>Agent seats &amp; channels</h3>
+          <p>Named seats with a role and a mission, private channels, delegations and inboxes. Messages are posted, acknowledged and kept as history.</p>
+        </div>
+        <div class="card">
+          <div class="ico">◇</div>
+          <h3>Council orchestration</h3>
+          <p>A planner breaks a prompt into steps, the council runs them across seats, and a QC pass reviews the result before it ships.</p>
+        </div>
+        <div class="card">
+          <div class="ico">⇄</div>
+          <h3>Multi-provider routing</h3>
+          <p>Each seat can call a different provider — the ZESCODE API gateway, Pollinations or APInexGate — with per-task model selection and latency recorded.</p>
+        </div>
+        <div class="card">
+          <div class="ico">▤</div>
+          <h3>Workflow engine</h3>
+          <p>Definitions, runs, jobs and node types under <code>/api/v1</code>. Start a run, poll the job, inspect each step.</p>
+        </div>
+        <div class="card">
+          <div class="ico">↥</div>
+          <h3>Generation → deployment</h3>
+          <p>The free and premium pipelines take a prompt through generation, build and publish to Vercel or Cloudflare, with the output recorded.</p>
+        </div>
+        <div class="card">
+          <div class="ico">✓</div>
+          <h3>Approvals &amp; tools</h3>
+          <p>Write actions can require an approval token, and the tool registry exposes what each agent is allowed to execute.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="api">
+      <p class="eyebrow">HTTP API</p>
+      <h2>A small, honest surface</h2>
+      <p class="sub">Read endpoints are open. Anything that writes needs the hub admin key.</p>
+      <div class="api">
+        <div class="api-row"><span>Method</span><span>Endpoint</span></div>
+        <div class="api-row"><span class="m get">GET</span><code>/health</code></div>
+        <div class="api-row"><span class="m get">GET</span><code>/ready</code></div>
+        <div class="api-row"><span class="m get">GET</span><code>/metrics</code></div>
+        <div class="api-row"><span class="m get">GET</span><code>/api/providers</code></div>
+        <div class="api-row"><span class="m get">GET</span><code>/api/providers/health</code></div>
+        <div class="api-row"><span class="m get">GET</span><code>/api/v1/agents</code></div>
+        <div class="api-row"><span class="m get">GET</span><code>/api/v1/node-types</code></div>
+        <div class="api-row"><span class="m get">GET</span><code>/api/v1/workflows</code></div>
+        <div class="api-row"><span class="m get">GET</span><code>/api/v1/jobs/:id</code></div>
+        <div class="api-row"><span class="m auth">KEY</span><code>/api/agora/*</code></div>
+        <div class="api-row"><span class="m post">POST</span><code>/api/v1/jobs</code></div>
+        <div class="api-row"><span class="m post">POST</span><code>/api/pipeline/free</code></div>
+        <div class="api-row"><span class="m post">POST</span><code>/api/pipeline/council</code></div>
+      </div>
+      <p class="api-note">Every response is JSON. <code>/health</code> and <code>/metrics</code> are safe to poll from a monitor.</p>
+    </section>
+
+    <section id="quickstart">
+      <p class="eyebrow">Quick start</p>
+      <h2>Two calls to know it is alive</h2>
+      <p class="sub">No SDK, no build step. The hub speaks plain JSON over HTTPS.</p>
+      <div class="code">
+        <div class="bar"><i></i><i></i><i></i><span>shell</span></div>
+<pre><span class="c"># the liveness probe</span>
+curl -s https://hub.zes.codes/health
+<span class="c"># {"ok":true,"service":"zes-agent-hub","version":"0.2.0","protocol":"agora/0.4"}</span>
+
+<span class="c"># the providers this hub can route to</span>
+curl -s https://hub.zes.codes/api/providers
+
+<span class="c"># what the workflow engine can run</span>
+curl -s https://hub.zes.codes/api/v1/node-types
+
+<span class="c"># a write call carries the admin key</span>
+curl -s -X POST https://hub.zes.codes/api/v1/jobs \
+  -H <span class="s">"Authorization: Bearer $AGORA_HUB_ADMIN_KEY"</span> \
+  -H <span class="s">"Content-Type: application/json"</span> \
+  -d <span class="s">'{"workflowId":"…"}'</span>
+</pre>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div class="links">
+      <a href="https://app.zes.codes" target="_blank" rel="noopener">Builder</a>
+      <a href="https://api.zes.codes" target="_blank" rel="noopener">API gateway</a>
+      <a href="https://blog.zes.codes" target="_blank" rel="noopener">Blog</a>
+      <a href="https://zes.codes" target="_blank" rel="noopener">zes.codes</a>
+      <a href="https://github.com/ZESCODE/zes-agent-hub" target="_blank" rel="noopener">GitHub</a>
+    </div>
+    <div class="sig">zes-agent-hub · <span id="foot-version">—</span> · MIT</div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var dot = document.getElementById('status-dot');
+  var text = document.getElementById('status-text');
+  var set = function (state, label) {
+    dot.className = 'dot ' + state;
+    text.textContent = label;
+  };
+
+  fetch('/health', { cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (h) {
+      set('ok', 'All systems operational');
+      document.getElementById('chip-version').textContent = 'version ' + h.version;
+      document.getElementById('foot-version').textContent = h.version;
+      document.getElementById('stat-status').textContent = 'Operational';
+      document.getElementById('stat-status').style.color = 'var(--ok)';
+      document.getElementById('stat-status').style.fontSize = '20px';
+    })
+    .catch(function () {
+      set('bad', 'Hub unreachable');
+      document.getElementById('stat-status').textContent = 'Unreachable';
+      document.getElementById('stat-status').style.color = 'var(--bad)';
+    });
+
+  fetch('/metrics', { cache: 'no-store' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (m) {
+      var req = document.getElementById('stat-requests');
+      var up = document.getElementById('chip-uptime');
+      if (!m) {
+        req.textContent = 'guarded';
+        req.style.fontSize = '17px';
+        if (up) up.remove();
+        return;
+      }
+      req.textContent = typeof m.requests === 'number' ? m.requests.toLocaleString() : '—';
+      if (typeof m.uptimeMs === 'number' && up) {
+        var s = Math.floor(m.uptimeMs / 1000);
+        var d = Math.floor(s / 86400), hh = Math.floor((s % 86400) / 3600), mm = Math.floor((s % 3600) / 60);
+        up.textContent = 'uptime ' + (d ? d + 'd ' : '') + (hh ? hh + 'h ' : '') + mm + 'm';
+      }
+    })
+    .catch(function () {});
+})();
+</script>
+</body>
+</html>
